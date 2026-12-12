@@ -184,15 +184,15 @@ export const getLotSpec = (lotId: number): LotSpec | null => {
 // Precios en CLP
 
 export const PRICING_RULES = {
-  PRICE_200M2: 40990000,
-  PRICE_390M2: 50990000,
+  PRICE_200M2: 45890000,
+  PRICE_390M2: 54890000,
 } as const;
 
 /**
  * Calcula el precio total y precio por m2 según el área del lote.
  * Reglas:
- * - área = 200 m² → totalPrice = 40,990,000 CLP
- * - área = 390 m² → totalPrice = 50,990,000 CLP
+ * - área = 200 m² → totalPrice = 45,890,000 CLP
+ * - área = 390 m² → totalPrice = 54,890,000 CLP
  * - otro → totalPrice = null (mostrar "Consultar")
  */
 export const calculateLotPricing = (area: number | null): { totalPrice: number | null; pricePerM2: number | null } => {
@@ -215,12 +215,69 @@ export const calculateLotPricing = (area: number | null): { totalPrice: number |
   };
 };
 
-// Precio alternativo pagando al contado (condiciones de venta 2026-08).
+// Precio alternativo pagando al contado (aliminspa.cl, dic 2026).
 // Vive solo en el front: el modelo Lot no tiene columna para este valor.
 export const CASH_PRICING_RULES = {
-  CASH_PRICE_200M2: 35000000,
-  CASH_PRICE_390M2: 43000000,
+  CASH_PRICE_200M2: 33000000,
+  CASH_PRICE_390M2: 41000000,
 } as const;
+
+// ====== PROMOCION MINIPIE (aliminspa.cl/verano/lomas-del-mar, dic 2026) ======
+// La cuota sube una vez al anio segun esta tabla, que es parte del contrato.
+// La base (Lot) solo guarda la cuota del anio 1 y la cuota final; el detalle
+// anual vive aqui. Ver scripts/update_prices_minipie_2026-12-12.sql.
+export interface InstallmentStep {
+  label: string;
+  from: number;
+  to: number;
+  amount: number;
+}
+
+export interface MinipiePlan {
+  pie: number;
+  cuotas: number;
+  totalCredito: number;
+  steps: InstallmentStep[];
+}
+
+export const MINIPIE_PLANS: Record<'200' | '390', MinipiePlan> = {
+  '200': {
+    pie: 1500000,
+    cuotas: 71,
+    totalCredito: 45890000,
+    steps: [
+      { label: 'Año 1', from: 1, to: 12, amount: 550000 },
+      { label: 'Año 2', from: 13, to: 24, amount: 578000 },
+      { label: 'Año 3', from: 25, to: 36, amount: 606000 },
+      { label: 'Año 4', from: 37, to: 48, amount: 637000 },
+      { label: 'Año 5', from: 49, to: 60, amount: 669000 },
+      { label: 'Año 6', from: 61, to: 70, amount: 702000 },
+      { label: 'Cuota final', from: 71, to: 71, amount: 890000 },
+    ],
+  },
+  '390': {
+    pie: 3500000,
+    cuotas: 81,
+    totalCredito: 54890000,
+    steps: [
+      { label: 'Año 1', from: 1, to: 12, amount: 550000 },
+      { label: 'Año 2', from: 13, to: 24, amount: 578000 },
+      { label: 'Año 3', from: 25, to: 36, amount: 606000 },
+      { label: 'Año 4', from: 37, to: 48, amount: 637000 },
+      { label: 'Año 5', from: 49, to: 60, amount: 669000 },
+      { label: 'Año 6', from: 61, to: 72, amount: 702000 },
+      { label: 'Año 7', from: 73, to: 80, amount: 737000 },
+      { label: 'Cuota final', from: 81, to: 81, amount: 590000 },
+    ],
+  },
+};
+
+export const getMinipiePlan = (area: number | null | undefined): MinipiePlan | null => {
+  if (area == null) return null;
+  if (area >= 200 && area <= 299) return MINIPIE_PLANS['200'];
+  if (area >= 300 && area <= 399) return MINIPIE_PLANS['390'];
+  return null;
+};
 
 /**
  * Precio al contado según el área del lote.

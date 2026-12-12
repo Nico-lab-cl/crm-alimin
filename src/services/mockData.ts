@@ -271,15 +271,15 @@ const generateInitialLots = (): Lot[] => {
     let fallbackTotalPrice: number | null = null;
 
     if (stage !== 4 && area && area >= 200 && area <= 299) {
-      cuotas = 72;
+      cuotas = 71;
       pie = 1500000;
       valorCuota = 550000;
-      fallbackTotalPrice = 40990000;
+      fallbackTotalPrice = 45890000;
     } else if (stage !== 4 && area && area >= 300 && area <= 399) {
-      cuotas = 88;
-      pie = 3000000;
+      cuotas = 81;
+      pie = 3500000;
       valorCuota = 550000;
-      fallbackTotalPrice = 50990000;
+      fallbackTotalPrice = 54890000;
     }
 
     // Determinar estado del lote (fuente de verdad final: Supabase/DB, pero inicializar con forceSold)
