@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getPortalPostventaState, portalKey } from '@/lib/portal-postventa';
 
 // This endpoint is called by n8n on the 5th of every month
 // Protected by a secret header: x-cron-secret
+//
+// El numero de cuota que se le anuncia al cliente sale del PORTAL (schema
+// pagos), no de este schema: aca installments_paid quedo congelado en el
+// cutover (ver src/lib/portal-postventa.ts).
 export async function POST(req: NextRequest) {
     const secret = req.headers.get('x-cron-secret');
     if (secret !== process.env.CRON_SECRET) {
@@ -34,6 +39,19 @@ export async function POST(req: NextRequest) {
             }, { status: 200 });
         }
 
+        // Estado autoritativo de cuotas pagadas. Si falla, se aborta la corrida:
+        // anunciar el numero de cuota equivocado es peor que no anunciar nada.
+        let portalState;
+        try {
+            portalState = await getPortalPostventaState();
+        } catch (e: any) {
+            console.error('[Cron Monthly] No se pudo leer el estado del portal:', e);
+            return NextResponse.json({
+                error: 'No se pudo leer el estado de postventa del portal. No se envio ninguna notificacion.',
+                detalle: e?.message || String(e),
+            }, { status: 503 });
+        }
+
         // Find all users with active reservations (signed contract)
         const reservations = await prisma.reservation.findMany({
             where: {
@@ -44,7 +62,7 @@ export async function POST(req: NextRequest) {
             select: {
                 id: true,
                 buyer_id: true,
-                installments_paid: true,
+                rut: true,
                 buyer: {
                     select: { name: true, email: true }
                 },
@@ -88,7 +106,13 @@ export async function POST(req: NextRequest) {
                 if (existingNotification) continue;
             }
 
-            const cuotasPaid = res.installments_paid ?? 0;
+            // Cuotas pagadas segun el portal. Sin contraparte alla no se anuncia
+            // nada: no hay forma de saber en que cuota va.
+            const key = portalKey(res.rut, res.lot?.number, res.lot?.stage);
+            const portal = key ? portalState.get(key) : undefined;
+            if (!portal) continue;
+
+            const cuotasPaid = portal.installmentsPaid;
             const totalCuotas = res.lot?.cuotas ?? 0;
 
             if (totalCuotas > 0 && cuotasPaid < totalCuotas) {
