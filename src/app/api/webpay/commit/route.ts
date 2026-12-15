@@ -20,7 +20,20 @@ export async function GET(req: NextRequest) {
 
     // Handle aborted payment
     if (tbkToken && !token) {
-        return NextResponse.redirect(`${baseUrl}/pago-fallo?token=${tbkToken}`);
+        // Pago anulado en Webpay: no se cobra ni se dispara nada (correos,
+        // portal, Meta). Solo buscamos el lote para mostrarlo en pago-fallo.
+        const failUrl = new URL(`${baseUrl}/pago-fallo`);
+        failUrl.searchParams.set('token', tbkToken);
+        try {
+            const aborted = await prisma.webpayTransaction.findUnique({
+                where: { token: tbkToken },
+                select: { lot_id: true },
+            });
+            if (aborted?.lot_id) failUrl.searchParams.set('lotId', String(aborted.lot_id));
+        } catch (e) {
+            console.error('[Webpay Commit] No se pudo leer la transaccion anulada', e);
+        }
+        return NextResponse.redirect(failUrl.toString());
     }
 
     if (!token) {
