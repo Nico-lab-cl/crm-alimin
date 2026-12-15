@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
+import { getInstallmentAmount } from '@/services/lotSpecs';
 import {
     Dialog,
     DialogContent,
@@ -67,40 +68,7 @@ function formatDateChile(date: Date): string {
     });
 }
 
-// Helper: Determine the exact price for a specific installment number
-function getInstallmentAmount(
-    installmentNumber: number,
-    totalCuotas: number,
-    baseValorCuota: number,
-    lastInstallmentAmount: number,
-    legacyRanges?: any
-): number {
-    // 1. Last Installment Exception
-    if (installmentNumber === totalCuotas) {
-        return lastInstallmentAmount;
-    }
-
-    // 2. Custom Legacy Ranges Exception
-    let parsedRanges = legacyRanges;
-    if (typeof legacyRanges === 'string') {
-        try {
-            parsedRanges = JSON.parse(legacyRanges);
-        } catch (e) {
-            console.error("Failed to parse legacyRanges:", legacyRanges);
-        }
-    }
-
-    if (parsedRanges && Array.isArray(parsedRanges)) {
-        for (const range of parsedRanges) {
-            if (installmentNumber >= range.from && installmentNumber <= range.to) {
-                return range.amount;
-            }
-        }
-    }
-
-    // 3. Standard Price
-    return baseValorCuota;
-}
+// getInstallmentAmount vive en src/services/lotSpecs.ts (compartida con crons y webhooks).
 
 export function PaymentButtons({ reservationId, lot, reservation, acquisitionDate, isAdminView, simulatedDate, comparisonDate }: PaymentButtonsProps) {
     const [isLoading, setIsLoading] = useState(false);

@@ -279,10 +279,114 @@ export const getMinipiePlan = (area: number | null | undefined): MinipiePlan | n
   return null;
 };
 
+// ====== PIE NORMAL (aliminspa.cl/verano/lomas-del-mar, dic 2026) ======
+// Misma logica que el minipie: la cuota sube una vez al anio segun la tabla.
+export const PIE_NORMAL_PLANS: Record<'200' | '390', MinipiePlan> = {
+  '200': {
+    pie: 5500000,
+    cuotas: 56,
+    totalCredito: 38890000,
+    steps: [
+      { label: 'Año 1', from: 1, to: 12, amount: 550000 },
+      { label: 'Año 2', from: 13, to: 24, amount: 575000 },
+      { label: 'Año 3', from: 25, to: 36, amount: 601000 },
+      { label: 'Año 4', from: 37, to: 48, amount: 628000 },
+      { label: 'Año 5', from: 49, to: 55, amount: 656000 },
+      { label: 'Cuota final', from: 56, to: 56, amount: 550000 },
+    ],
+  },
+  '390': {
+    pie: 7500000,
+    cuotas: 68,
+    totalCredito: 48890000,
+    steps: [
+      { label: 'Año 1', from: 1, to: 12, amount: 550000 },
+      { label: 'Año 2', from: 13, to: 24, amount: 575000 },
+      { label: 'Año 3', from: 25, to: 36, amount: 601000 },
+      { label: 'Año 4', from: 37, to: 48, amount: 628000 },
+      { label: 'Año 5', from: 49, to: 60, amount: 656000 },
+      { label: 'Año 6', from: 61, to: 67, amount: 685000 },
+      { label: 'Cuota final', from: 68, to: 68, amount: 475000 },
+    ],
+  },
+};
+
+// ====== PLAN ELEGIDO AL RESERVAR ======
+// El cliente elige el plan en el formulario de reserva y queda en
+// Reservation.plan. Al confirmarse el pago de la reserva, las condiciones del
+// plan se escriben en el Lot (pie, cuotas, cuota, ultima cuota y total, igual
+// que hace la asignacion manual de duenio) y la tabla anual en
+// Reservation.legacy_installment_ranges, que ya usan pagos y mora.
+export type FinancingPlanId = 'minipie' | 'pie_normal';
+
+export const FINANCING_PLAN_IDS: readonly FinancingPlanId[] = ['minipie', 'pie_normal'];
+
+export const FINANCING_PLAN_LABELS: Record<FinancingPlanId, string> = {
+  minipie: 'Promoción Minipie',
+  pie_normal: 'Pie normal',
+};
+
+const areaKey = (area: number | null | undefined): '200' | '390' | null => {
+  if (area == null) return null;
+  if (area >= 200 && area <= 299) return '200';
+  if (area >= 300 && area <= 399) return '390';
+  return null;
+};
+
+export const getFinancingPlan = (
+  planId: FinancingPlanId,
+  area: number | null | undefined
+): MinipiePlan | null => {
+  const key = areaKey(area);
+  if (!key) return null;
+  return planId === 'minipie' ? MINIPIE_PLANS[key] : PIE_NORMAL_PLANS[key];
+};
+
+/** Saldo financiado en cuotas (suma de la tabla). */
+export const planSaldo = (plan: MinipiePlan): number =>
+  plan.steps.reduce((acc, s) => acc + s.amount * (s.to - s.from + 1), 0);
+
+/** Columnas del Lot que corresponden al plan. */
+export const planToLotTerms = (plan: MinipiePlan) => ({
+  price_total_clp: plan.totalCredito,
+  pie: plan.pie,
+  cuotas: plan.cuotas,
+  valor_cuota: plan.steps[0].amount,
+  last_installment_amount: plan.steps[plan.steps.length - 1].amount,
+});
+
+/** Tabla en el formato de Reservation.legacy_installment_ranges. */
+export const planToRanges = (plan: MinipiePlan) =>
+  plan.steps.map((s) => ({ from: s.from, to: s.to, amount: s.amount }));
+
+/**
+ * Monto de la cuota N. La ultima cuota usa last_installment_amount; si la
+ * reserva tiene tabla (legacy_installment_ranges) manda la tabla; si no, la
+ * cuota fija del lote.
+ */
+export const getInstallmentAmount = (
+  installmentNumber: number,
+  totalCuotas: number,
+  baseValorCuota: number,
+  lastInstallmentAmount: number,
+  ranges?: unknown
+): number => {
+  if (installmentNumber === totalCuotas) return lastInstallmentAmount;
+  const parsed = typeof ranges === 'string' ? (() => { try { return JSON.parse(ranges); } catch { return null; } })() : ranges;
+  if (Array.isArray(parsed)) {
+    for (const r of parsed as Array<{ from: unknown; to: unknown; amount: unknown }>) {
+      if (installmentNumber >= Number(r.from) && installmentNumber <= Number(r.to)) {
+        return Number(r.amount);
+      }
+    }
+  }
+  return baseValorCuota;
+};
+
 /**
  * Precio al contado según el área del lote.
- * - 200 a 299 m² → 35.000.000 CLP
- * - 300 a 399 m² → 43.000.000 CLP
+ * - 200 a 299 m² → 33.000.000 CLP
+ * - 300 a 399 m² → 41.000.000 CLP
  * - otro → null (no se muestra la alternativa)
  */
 export const calculateCashPrice = (area: number | null): number | null => {

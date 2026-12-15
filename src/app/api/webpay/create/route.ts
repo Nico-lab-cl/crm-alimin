@@ -7,6 +7,7 @@ import { z } from 'zod';
 import crypto from 'node:crypto';
 import { sendMetaCAPIEvent } from '@/lib/metaCAPI';
 import { hashData, normalizeAndHashPhone } from '@/lib/metaTracking';
+import { getFinancingPlan, getMinipiePlan } from '@/services/lotSpecs';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,9 @@ const createSchema = z.object({
     utm_campaign: z.string().optional(),
     utm_content: z.string().optional(),
     utm_term: z.string().optional(),
+    // Plan de pago elegido en el formulario. Opcional para no romper clientes
+    // con el front anterior en cache.
+    plan: z.enum(['minipie', 'pie_normal']).optional(),
 });
 
 // Constants moved inside handler to ensure runtime env vars are read correctly
@@ -53,7 +57,8 @@ export async function POST(req: NextRequest) {
             lotId, sessionId, name, email, phone, rut,
             marital_status, profession, nationality,
             address_street, address_number, address_commune, address_region,
-            utm_source, utm_medium, utm_campaign, utm_content, utm_term
+            utm_source, utm_medium, utm_campaign, utm_content, utm_term,
+            plan
         } = parsed.data;
 
         const now = new Date();
@@ -93,6 +98,18 @@ export async function POST(req: NextRequest) {
                 }
             }
 
+            // El plan solo se puede elegir en lotes que estan con los precios
+            // oficiales del minipie (etapas 1 a 3, 200/390 m2). Un lote con
+            // precio especial no ofrece planes y se reserva con lo que tenga.
+            if (plan) {
+                const minipie = lot.stage !== 4 ? getMinipiePlan(lot.area_m2) : null;
+                const lotOnOfficialPricing =
+                    minipie != null && lot.pie === minipie.pie && lot.cuotas === minipie.cuotas;
+                if (!lotOnOfficialPricing || !getFinancingPlan(plan, lot.area_m2)) {
+                    throw new Error('plan_not_available');
+                }
+            }
+
             // CRITICAL FIX: Use real amount from lot or environment variable
             amount = lot.reservation_amount_clp || RESERVATION_AMOUNT_CLP;
 
@@ -120,7 +137,8 @@ export async function POST(req: NextRequest) {
                     utm_medium,
                     utm_campaign,
                     utm_content,
-                    utm_term
+                    utm_term,
+                    plan: plan ?? null
                 }
             });
 
@@ -219,6 +237,9 @@ export async function POST(req: NextRequest) {
             }
             if (error.message === 'lot_sold') {
                 return NextResponse.json({ ok: false, error: 'lot_sold' }, { status: 409 });
+            }
+            if (error.message === 'plan_not_available') {
+                return NextResponse.json({ ok: false, error: 'El plan elegido no está disponible para este lote.' }, { status: 409 });
             }
             if (error.message === 'lot_reserved') {
                 return NextResponse.json({ ok: false, error: 'lot_reserved' }, { status: 409 });

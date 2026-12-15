@@ -3,27 +3,9 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { webpayCreate } from '@/lib/transbank'; // Use shared utility
 import { calculateTotalInterest, getInstallmentDueDate, calculateResidualMoraOnPaidInstallments } from '@/lib/financials';
+import { getInstallmentAmount } from '@/services/lotSpecs';
 
-// Helper: Determine the exact price for a specific installment number
-function getInstallmentAmount(
-    installmentNumber: number,
-    totalCuotas: number,
-    baseValorCuota: number,
-    lastInstallmentAmount: number,
-    legacyRanges?: any
-): number {
-    if (installmentNumber === totalCuotas) {
-        return lastInstallmentAmount;
-    }
-    if (legacyRanges && Array.isArray(legacyRanges)) {
-        for (const range of legacyRanges) {
-            if (installmentNumber >= range.from && installmentNumber <= range.to) {
-                return range.amount;
-            }
-        }
-    }
-    return baseValorCuota;
-}
+// getInstallmentAmount vive en src/services/lotSpecs.ts (compartida con crons y webhooks).
 
 export async function POST(request: Request) {
     console.log("Processing init-payment request...");

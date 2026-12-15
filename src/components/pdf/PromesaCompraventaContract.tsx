@@ -1,5 +1,6 @@
 import React from 'react';
 import { Page, Text, View, Document, StyleSheet, Font, Image } from '@react-pdf/renderer';
+import { getInstallmentAmount } from '@/services/lotSpecs';
 
 // Register fonts
 Font.register({
@@ -114,7 +115,31 @@ export const PromesaCompraventaContract: React.FC<PromesaContractProps> = ({
 
     const qtyCuotas = lot?.cuotas || 0;
     const valorCuotaStr = formatCurrency(lot?.valor_cuota);
-    const saldoTotalStr = formatCurrency((lot?.valor_cuota || 0) * qtyCuotas);
+    // Reservas hechas en la web con plan (minipie / pie normal): la cuota sube
+    // una vez al anio segun la tabla guardada en la reserva. Las demas siguen
+    // con la redaccion de cuotas iguales.
+    const rawRanges = reservation.legacy_installment_ranges;
+    const planRanges: Array<{ from: number; to: number; amount: number }> =
+        reservation.plan && rawRanges
+            ? (typeof rawRanges === 'string' ? JSON.parse(rawRanges) : rawRanges)
+            : [];
+    const hasPlanTable = Array.isArray(planRanges) && planRanges.length > 0 && qtyCuotas > 0;
+    const lastInstallment = lot?.last_installment_amount || lot?.valor_cuota || 0;
+    let saldoTotal = (lot?.valor_cuota || 0) * qtyCuotas;
+    if (hasPlanTable) {
+        saldoTotal = 0;
+        for (let i = 1; i <= qtyCuotas; i++) {
+            saldoTotal += getInstallmentAmount(i, qtyCuotas, lot?.valor_cuota || 0, lastInstallment, planRanges);
+        }
+    }
+    const saldoTotalStr = formatCurrency(saldoTotal);
+    const planTableStr = hasPlanTable
+        ? planRanges
+            .map((r) => r.from === r.to
+                ? `la cuota número ${r.from} de ${formatCurrency(Number(r.amount))}`
+                : `de la cuota ${r.from} a la ${r.to}, cuotas de ${formatCurrency(Number(r.amount))} cada una`)
+            .join('; ')
+        : '';
 
     const loteNum = lot?.number || "NO INFORMADO";
     const loteEtapa = lot?.stage || "NO INFORMADO";
@@ -144,7 +169,11 @@ export const PromesaCompraventaContract: React.FC<PromesaContractProps> = ({
 
                     <Text style={styles.indentedParagraph}>a) Una Reserva ya cancelada con anterioridad a este acto, por la suma de {reservaStr}, que formará parte íntegra del pie del terreno.</Text>
                     <Text style={styles.indentedParagraph}>b) Con un Pie que el promitente comprador paga al vendedor de la siguiente manera: Al momento de firmar la promesa de compraventa se pagará la suma de {pieStr}, mediante transferencia, con un plazo máximo de 2 días, desde firmada dicha promesa.</Text>
-                    <Text style={styles.indentedParagraph}>c) Y el Saldo restante, es decir la cantidad de {saldoTotalStr}, que se pagarán cancelados en {qtyCuotas} cuotas iguales y sucesivas de {valorCuotaStr}, comenzando a pagar la primera de ellas el día cinco del mes siguiente a la total tramitación de este contrato y así sucesivamente, hasta completar las {qtyCuotas} cuotas.</Text>
+                    {hasPlanTable ? (
+                        <Text style={styles.indentedParagraph}>c) Y el Saldo restante, es decir la cantidad de {saldoTotalStr}, que se pagarán en {qtyCuotas} cuotas mensuales y sucesivas, cuyo monto se ajusta una vez al año según el siguiente detalle: {planTableStr}. La primera de ellas se pagará el día cinco del mes siguiente a la total tramitación de este contrato y así sucesivamente, hasta completar las {qtyCuotas} cuotas.</Text>
+                    ) : (
+                        <Text style={styles.indentedParagraph}>c) Y el Saldo restante, es decir la cantidad de {saldoTotalStr}, que se pagarán cancelados en {qtyCuotas} cuotas iguales y sucesivas de {valorCuotaStr}, comenzando a pagar la primera de ellas el día cinco del mes siguiente a la total tramitación de este contrato y así sucesivamente, hasta completar las {qtyCuotas} cuotas.</Text>
+                    )}
                     <Text style={styles.indentedParagraph}>d) El promitente comprador debe realizar el pago de las cuotas pactadas en la letra anterior dentro de los primeros 5 días de cada mes, las que serán canceladas mediante depósito y/o transferencia electrónica de fondos, el cual servirá de recibo suficiente de pago de la respectiva cuota.</Text>
                     <Text style={styles.indentedParagraph}>e) El retardo en el cumplimento de las obligaciones por no pago de alguna de las cuotas, se le imputara un interés diario de 10.000 mil pesos a contar del día once. Para regularizar la cuota base y los intereses generados por día de atraso, ambas, deberán cancelarse en la misma transacción.</Text>
                     <Text style={styles.indentedParagraph}>f) El retardo en el cumplimiento de la obligación por no pago de tres cuotas consecutivas por parte Compradora facultará a Alimin Lomas Del Mar Spa para ejercer conjuntamente los siguientes derechos: a) Dar por terminado ipso-facto el contrato, sin necesidad de trámite ni declaración judicial alguna y, por lo tanto, a exigir la inmediata devolución del bien sin derecho alguno de restitución o devolución de lo pagado y construido, renunciando desde ya el promitente comprador a oponerse a ello de cualquier forma, quedando el bien disponible para la venta. b) Exigir el pago de la totalidad del valor del terreno hasta la terminación del plazo pactado, como si fueran de plazo vencido. Lo estipulado en esta cláusula es sin perjuicio del derecho de Alimin Lomas Del Mar Spa a cobrar intereses moratorios. C) Dará derecho a que el promitente vendedor, en caso de que la parte compradora no pague el saldo de precio, de dejar para su propiedad lo edificado o construido en la propiedad.</Text>

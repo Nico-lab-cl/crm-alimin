@@ -1,5 +1,6 @@
 
 import { prisma } from '@/lib/prisma';
+import { getInstallmentAmount } from '@/services/lotSpecs';
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://aliminlomasdelmar.com';
 
@@ -95,7 +96,14 @@ export async function sendInstallmentWebhook(reservationId: string, amountPaid: 
     const totalCuotas = reservation.lot.cuotas || 0;
     const paidCuotas = reservation.installments_paid || 0;
     const remainingCuotas = Math.max(0, totalCuotas - paidCuotas); // Note: Current state in DB
-    const valorCuota = reservation.lot.valor_cuota || 0;
+    // Valor de la proxima cuota segun la tabla anual de la reserva.
+    const valorCuota = getInstallmentAmount(
+        paidCuotas + 1,
+        totalCuotas,
+        reservation.lot.valor_cuota || 0,
+        reservation.lot.last_installment_amount || reservation.lot.valor_cuota || 0,
+        reservation.legacy_installment_ranges
+    );
 
     const payload = {
         monto_pagado: amountPaid,

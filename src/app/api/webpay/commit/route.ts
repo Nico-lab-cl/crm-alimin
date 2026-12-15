@@ -6,6 +6,7 @@ import { sendPieWebhook, sendInstallmentWebhook } from '@/lib/webhooks';
 import bcrypt from 'bcryptjs';
 import { SignJWT } from 'jose';
 import { Role } from '@prisma/client';
+import { FINANCING_PLAN_IDS, getFinancingPlan, planToLotTerms, planToRanges, type FinancingPlanId } from '@/services/lotSpecs';
 
 export const dynamic = 'force-dynamic';
 
@@ -207,13 +208,36 @@ export async function GET(req: NextRequest) {
                 });
 
                 if (transaction.lot_id) {
+                    // Plan elegido al reservar: sus condiciones pasan al lote
+                    // (como hace la asignacion manual de duenio) y la tabla
+                    // anual a la reserva, que ya leen pagos, cobranza y mora.
+                    const reservationPlan = await prisma.reservation.findUnique({
+                        where: { id: reservationId },
+                        select: { plan: true, legacy_installment_ranges: true, lot: { select: { area_m2: true } } }
+                    });
+                    const planId = reservationPlan?.plan as FinancingPlanId | null | undefined;
+                    const plan = planId && FINANCING_PLAN_IDS.includes(planId)
+                        ? getFinancingPlan(planId, reservationPlan?.lot?.area_m2)
+                        : null;
+
                     await prisma.lot.update({
                         where: { id: transaction.lot_id },
                         data: {
                             status: 'sold',
+                            ...(plan ? planToLotTerms(plan) : {}),
                             updated_at: new Date()
                         }
                     });
+
+                    if (plan && reservationPlan?.legacy_installment_ranges == null) {
+                        await prisma.reservation.update({
+                            where: { id: reservationId },
+                            data: { legacy_installment_ranges: planToRanges(plan) }
+                        });
+                    }
+                    if (planId && !plan) {
+                        console.error(`[Webpay Commit] Reserva ${reservationId}: plan '${planId}' sin tabla para el lote ${transaction.lot_id}. Quedan las condiciones del lote.`);
+                    }
                 }
             }
             // -------------------------------------

@@ -19,7 +19,7 @@ import {
   MessageCircle
 } from 'lucide-react';
 import { OFFER_PRICE } from '@/services/mockData';
-import { getLotSpec, getStageLotSpec, calculateCashPrice, getMinipiePlan } from '@/services/lotSpecs';
+import { getLotSpec, getStageLotSpec, calculateCashPrice, getMinipiePlan, getFinancingPlan, FINANCING_PLAN_IDS, FINANCING_PLAN_LABELS, type FinancingPlanId } from '@/services/lotSpecs';
 import { useToast } from '@/hooks/use-toast';
 import { RutInput } from '@/components/RutInput';
 import { z } from 'zod';
@@ -56,6 +56,7 @@ interface ContactFormData {
 export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTemporarilyLocked, sessionId }: LotReservationPopupProps) => {
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState<FinancingPlanId>('minipie');
   const [onlinePeople, setOnlinePeople] = useState<number>(100);
   const [formData, setFormData] = useState<ContactFormData>({
     name: '',
@@ -235,6 +236,7 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
           address_number: formData.address_number,
           address_commune: formData.address_commune,
           address_region: formData.address_region,
+          ...(activePlanId ? { plan: activePlanId } : {}),
           ...utmData
         }),
       });
@@ -337,22 +339,28 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
   const dimensions = lotSpec?.dimensions;
   const lotArea = lotSpec?.area_m2 || lot.area;
   // Use cuotas from lot data (DB) first, fallback to calculation if missing
-  const totalInstallments = lot.cuotas ?? getTotalInstallments(lotArea, lotStageLabel);
+  const lotInstallments = lot.cuotas ?? getTotalInstallments(lotArea, lotStageLabel);
   // Use pie from lot data (DB) first, fallback to calculation if missing
-  const pieAmount = lot.pie ?? getPieAmount(lotArea, lotStageLabel);
-  // Use valorCuota from lot data (DB) first, fallback to calculation if missing
-  const valorCuotaAmount = lot.valorCuota ?? getValorCuota(lotArea);
-  const lastInstallmentAmount = lot.last_installment_amount ?? (lotArea != null && lotStageLabel !== 4 ? (lotArea < 300 ? 890000 : 590000) : null);
+  const lotPie = lot.pie ?? getPieAmount(lotArea, lotStageLabel);
   const offerPrice = OFFER_PRICE;
   // El precio contado no vive en la base: se deriva del area en el front.
   const cashPrice = calculateCashPrice(lotArea ?? null);
-  // La tabla anual solo se muestra si el lote tiene cargado el plan minipie
-  // (mismo pie y cuotas), para no mezclarla con otro precio de la base.
+  // El cliente puede elegir minipie o pie normal solo si el lote esta con los
+  // precios oficiales del minipie (mismo pie y cuotas). Un lote con precio
+  // especial muestra lo que tiene la base y no ofrece planes.
   const candidatePlan = lotStageLabel !== 4 ? getMinipiePlan(lotArea ?? null) : null;
-  const minipiePlan =
-    candidatePlan && pieAmount === candidatePlan.pie && totalInstallments === candidatePlan.cuotas
-      ? candidatePlan
-      : null;
+  const canChoosePlan =
+    candidatePlan != null && lotPie === candidatePlan.pie && lotInstallments === candidatePlan.cuotas;
+  const activePlan = canChoosePlan ? getFinancingPlan(selectedPlanId, lotArea ?? null) : null;
+  const activePlanId: FinancingPlanId | null = activePlan ? selectedPlanId : null;
+  const totalInstallments = activePlan ? activePlan.cuotas : lotInstallments;
+  const pieAmount = activePlan ? activePlan.pie : lotPie;
+  // Use valorCuota from lot data (DB) first, fallback to calculation if missing
+  const valorCuotaAmount = activePlan ? activePlan.steps[0].amount : (lot.valorCuota ?? getValorCuota(lotArea));
+  const lastInstallmentAmount = activePlan
+    ? activePlan.steps[activePlan.steps.length - 1].amount
+    : lot.last_installment_amount ?? (lotArea != null && lotStageLabel !== 4 ? (lotArea < 300 ? 890000 : 590000) : null);
+  const totalPriceAmount = activePlan ? activePlan.totalCredito : lot.totalPrice;
   const showOfferSection = totalInstallments != null;
   const whatsappHref = `https://wa.me/56973077128?text=${encodeURIComponent(
     `Promoción Lomas del Mar - ${lotStageLabel != null ? `Etapa ${lotStageLabel} - ` : ''}Quiero comprar mi terreno en Lomas del Mar, quiero consultar por el lote "${lotLabel}".`
@@ -403,7 +411,7 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
                 Etapa {lotStageLabel}
               </span>
             )}
-            {minipiePlan && (
+            {activePlanId === 'minipie' && (
               <div className="mt-3">
                 <span className="inline-block px-4 py-1.5 bg-amber-400/20 text-amber-700 text-sm font-bold rounded-full border border-amber-400/40 animate-pulse">
                   🎉 Promoción Minipie
@@ -502,6 +510,39 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
 
           {/* Price Section */}
           <div className="mb-4 space-y-2">
+            {canChoosePlan && (
+              <div role="radiogroup" aria-label="Plan de pago" className="grid grid-cols-2 gap-2">
+                {FINANCING_PLAN_IDS.map((planId) => {
+                  const option = getFinancingPlan(planId, lotArea ?? null);
+                  if (!option) return null;
+                  const selected = planId === selectedPlanId;
+                  return (
+                    <button
+                      key={planId}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setSelectedPlanId(planId)}
+                      className={`rounded-xl border-2 px-3 py-3 text-left transition-colors ${
+                        selected
+                          ? 'border-primary bg-primary/10'
+                          : 'border-border bg-background hover:border-primary/40'
+                      }`}
+                    >
+                      <span className="block text-xs font-bold uppercase tracking-wide text-primary">
+                        {FINANCING_PLAN_LABELS[planId]}
+                      </span>
+                      <span className="block text-sm md:text-base font-bold text-foreground mt-1">
+                        Pie {formatCurrency(option.pie)}
+                      </span>
+                      <span className="block text-xs md:text-sm text-muted-foreground">
+                        {option.cuotas} cuotas desde {formatCurrency(option.steps[0].amount)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="bg-muted/50 rounded-xl p-4 transition-all duration-200 hover:bg-muted/70 hover:scale-[1.02]">
               {pieAmount && (
                 <div className="flex justify-between items-center text-sm md:text-base text-gray-600">
@@ -513,7 +554,7 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
               <div className="flex justify-between items-center text-sm md:text-base text-gray-600 mt-1">
                 <span className="font-medium">Valor Total</span>
                 <span className="text-lg font-bold text-foreground">
-                  {lot.totalPrice ? formatCurrency(lot.totalPrice) : 'Consultar'}
+                  {totalPriceAmount ? formatCurrency(totalPriceAmount) : 'Consultar'}
                 </span>
               </div>
 
@@ -523,7 +564,7 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
               </div>
 
               <div className="flex justify-between items-center text-sm md:text-base text-gray-600 mt-1">
-                <span className="font-medium">{minipiePlan ? 'Cuota año 1' : 'Cuota mensual'}</span>
+                <span className="font-medium">{activePlan ? 'Cuota año 1' : 'Cuota mensual'}</span>
                 <span className="font-bold text-gray-900">
                   {valorCuotaAmount ? formatCurrency(valorCuotaAmount) : '---'}
                 </span>
@@ -537,7 +578,7 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
               )}
             </div>
 
-            {minipiePlan && (
+            {activePlan && (
               <details className="rounded-xl border border-border bg-muted/30 px-4 py-3">
                 <summary className="cursor-pointer text-sm md:text-base font-medium text-foreground">
                   Ver cuota a cuota
@@ -551,7 +592,7 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
                     </tr>
                   </thead>
                   <tbody>
-                    {minipiePlan.steps.map((step) => (
+                    {activePlan.steps.map((step) => (
                       <tr key={step.label} className="border-t border-border/50">
                         <td className="py-1">{step.label}</td>
                         <td className="py-1">{step.from === step.to ? step.from : `${step.from} a ${step.to}`}</td>
@@ -561,7 +602,7 @@ export const LotReservationPopup = ({ lot, isOpen, onClose, onConfirm, isTempora
                   </tbody>
                 </table>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  La cuota se ajusta una vez al año según esta tabla, que forma parte de tu contrato. Total a crédito: {formatCurrency(minipiePlan.totalCredito)}.
+                  La cuota se ajusta una vez al año según esta tabla, que forma parte de tu contrato. Total a crédito: {formatCurrency(activePlan.totalCredito)}.
                 </p>
               </details>
             )}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getInstallmentAmount } from '@/services/lotSpecs';
 import { prisma } from '@/lib/prisma';
 import { getPortalPostventaState, portalKey } from '@/lib/portal-postventa';
 
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
                 id: true,
                 buyer_id: true,
                 rut: true,
+                legacy_installment_ranges: true,
                 buyer: {
                     select: { name: true, email: true }
                 },
@@ -72,6 +74,7 @@ export async function POST(req: NextRequest) {
                         stage: true,
                         cuotas: true,
                         valor_cuota: true,
+                        last_installment_amount: true,
                     }
                 }
             }
@@ -117,7 +120,11 @@ export async function POST(req: NextRequest) {
 
             if (totalCuotas > 0 && cuotasPaid < totalCuotas) {
                 const nextCuota = cuotasPaid + 1;
-                const valorCuota = res.lot?.valor_cuota;
+                // Respeta la tabla anual de la reserva (minipie / pie normal).
+                const baseValor = res.lot?.valor_cuota ?? 0;
+                const valorCuota = baseValor
+                    ? getInstallmentAmount(nextCuota, totalCuotas, baseValor, res.lot?.last_installment_amount || baseValor, res.legacy_installment_ranges)
+                    : null;
                 const valorStr = valorCuota
                     ? `$${valorCuota.toLocaleString('es-CL')}`
                     : 'Por confirmar';

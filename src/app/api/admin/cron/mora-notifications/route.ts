@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getInstallmentAmount } from '@/services/lotSpecs';
 import { prisma } from '@/lib/prisma';
 import { calculateTotalInterest, getInstallmentDueDate, calculateDaysLate, calculateResidualMoraOnPaidInstallments } from '@/lib/financials';
 import { sendMoraWebhook } from '@/lib/webhooks';
@@ -158,7 +159,14 @@ export async function POST(req: NextRequest) {
                 }
             }
 
-            const valorCuota = res.lot.valor_cuota || 0;
+            // Monto de la cuota que se cobra, segun la tabla anual de la reserva.
+            const valorCuota = getInstallmentAmount(
+                nextInstallmentNum,
+                totalCuotas,
+                res.lot.valor_cuota || 0,
+                res.lot.last_installment_amount || res.lot.valor_cuota || 0,
+                res.legacy_installment_ranges
+            );
 
             // Residuo de mora en cuotas YA PAGADAS (mora desacoplada del capital).
             // Se calcula sobre las cuotas pagadas segun el PORTAL.
